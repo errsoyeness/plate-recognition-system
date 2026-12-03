@@ -1,0 +1,1027 @@
+<!DOCTYPE html>
+<html lang="tr">
+
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>Plaka Tanıma Sistemi - Dual Camera</title>
+    <style>
+        * {
+            margin: 0;
+            padding: 0;
+            box-sizing: border-box;
+        }
+
+        body {
+            font-family: 'Segoe UI', sans-serif;
+            background: linear-gradient(135deg, #1a1a2e 0%, #16213e 100%);
+            min-height: 100vh;
+            color: #fff;
+        }
+
+        .container {
+            max-width: 1600px;
+            margin: 0 auto;
+            padding: 20px;
+        }
+
+        header {
+            text-align: center;
+            padding: 15px 0;
+            border-bottom: 1px solid rgba(255, 255, 255, 0.1);
+            margin-bottom: 20px;
+        }
+
+        header h1 {
+            font-size: 28px;
+            background: linear-gradient(90deg, #00d4ff, #7b2cbf);
+            background-clip: text;
+            -webkit-background-clip: text;
+            -webkit-text-fill-color: transparent;
+        }
+
+        /* Login Overlay */
+        #loginOverlay {
+            position: fixed;
+            top: 0;
+            left: 0;
+            width: 100%;
+            height: 100%;
+            background: rgba(0, 0, 0, 0.9);
+            display: flex;
+            justify-content: center;
+            align-items: center;
+            z-index: 9999;
+        }
+
+        .login-box {
+            background: linear-gradient(135deg, #1a1a2e 0%, #16213e 100%);
+            padding: 40px;
+            border-radius: 16px;
+            box-shadow: 0 20px 60px rgba(0, 0, 0, 0.5);
+            text-align: center;
+            min-width: 350px;
+            border: 1px solid rgba(255, 255, 255, 0.1);
+        }
+
+        .login-box h2 {
+            margin-bottom: 30px;
+            color: #00d4ff;
+        }
+
+        .login-box input {
+            width: 100%;
+            padding: 14px;
+            margin-bottom: 15px;
+            border: 1px solid rgba(255, 255, 255, 0.2);
+            border-radius: 8px;
+            background: rgba(255, 255, 255, 0.05);
+            color: #fff;
+            font-size: 16px;
+        }
+
+        .login-box input:focus {
+            outline: none;
+            border-color: #00d4ff;
+        }
+
+        .login-box button {
+            width: 100%;
+            padding: 14px;
+            background: linear-gradient(135deg, #00d4ff, #0099cc);
+            border: none;
+            border-radius: 8px;
+            color: #fff;
+            font-size: 16px;
+            font-weight: 600;
+            cursor: pointer;
+            transition: all 0.3s;
+        }
+
+        .login-box button:hover {
+            transform: translateY(-2px);
+            box-shadow: 0 5px 20px rgba(0, 212, 255, 0.4);
+        }
+
+        .login-error {
+            color: #ff4757;
+            margin-bottom: 15px;
+            display: none;
+        }
+
+        /* Main Content */
+        #mainContent {
+            display: none;
+        }
+
+        .main-grid {
+            display: grid;
+            grid-template-columns: 3fr 1fr;
+            gap: 20px;
+        }
+
+        @media (max-width: 1200px) {
+            .main-grid {
+                grid-template-columns: 1fr;
+            }
+        }
+
+        .cameras-column {
+            display: grid;
+            grid-template-columns: 1fr 1fr;
+            gap: 20px;
+        }
+
+        @media (max-width: 900px) {
+            .cameras-column {
+                grid-template-columns: 1fr;
+            }
+        }
+
+        /* 1 Kamera Modu - Tek Sütun */
+        .cameras-column.single-view {
+            grid-template-columns: 1fr;
+        }
+
+        .camera-card {
+            background: rgba(255, 255, 255, 0.03);
+            border-radius: 12px;
+            padding: 15px;
+            border: 1px solid rgba(255, 255, 255, 0.1);
+        }
+
+        .camera-title {
+            font-size: 18px;
+            color: #00d4ff;
+            margin-bottom: 10px;
+            border-bottom: 1px solid rgba(255, 255, 255, 0.1);
+            padding-bottom: 5px;
+        }
+
+        .video-container {
+            position: relative;
+            display: inline-block;
+            border-radius: 12px;
+            overflow: hidden;
+            box-shadow: 0 10px 40px rgba(0, 0, 0, 0.5);
+            background: #1a1a2e;
+            width: 100%;
+            min-height: 250px;
+            /* Kamera bağlantısı olmasa bile boyut korunsun */
+        }
+
+        .video-stream {
+            display: block;
+            width: 100%;
+            border-radius: 12px;
+        }
+
+        .roi-canvas {
+            position: absolute;
+            top: 0;
+            left: 0;
+            cursor: crosshair;
+        }
+
+        .controls {
+            margin-top: 15px;
+            display: flex;
+            gap: 10px;
+            flex-wrap: wrap;
+            align-items: center;
+        }
+
+        button {
+            padding: 8px 16px;
+            font-size: 13px;
+            border: none;
+            border-radius: 6px;
+            cursor: pointer;
+            transition: all 0.3s;
+            font-weight: 600;
+        }
+
+        .btn-primary {
+            background: linear-gradient(135deg, #00d4ff, #0099cc);
+            color: #fff;
+        }
+
+        .btn-primary:hover {
+            transform: translateY(-2px);
+            box-shadow: 0 5px 20px rgba(0, 212, 255, 0.4);
+        }
+
+        .btn-danger {
+            background: linear-gradient(135deg, #ff4757, #c0392b);
+            color: #fff;
+        }
+
+        .btn-danger:hover {
+            transform: translateY(-2px);
+            box-shadow: 0 5px 20px rgba(255, 71, 87, 0.4);
+        }
+
+        /* Zoom Controls Style */
+        .zoom-panel {
+            display: flex;
+            gap: 10px;
+            align-items: center;
+            background: rgba(0, 0, 0, 0.2);
+            padding: 10px;
+            border-radius: 8px;
+            border: 1px solid rgba(255, 255, 255, 0.05);
+        }
+
+        .btn-zoom {
+            background: #34495e;
+            color: #fff;
+        }
+
+        .btn-zoom:hover {
+            background: #2c3e50;
+        }
+
+        .btn-nav {
+            width: 32px;
+            height: 32px;
+            padding: 0;
+            background: #34495e;
+            color: #fff;
+            border-radius: 4px;
+            display: flex;
+            align-items: center;
+            justify-content: center;
+            font-size: 14px;
+        }
+
+        .btn-nav:hover {
+            background: #2c3e50;
+        }
+
+        /* Plaka Listesi */
+        .plates-panel {
+            background: rgba(255, 255, 255, 0.05);
+            border-radius: 12px;
+            padding: 15px;
+            max-height: 800px;
+            overflow-y: auto;
+        }
+
+        .plates-panel h2 {
+            color: #00d4ff;
+            margin-bottom: 15px;
+            font-size: 18px;
+            border-bottom: 1px solid rgba(255, 255, 255, 0.1);
+            padding-bottom: 10px;
+        }
+
+        .plate-item {
+            display: flex;
+            justify-content: space-between;
+            align-items: center;
+            padding: 10px;
+            margin-bottom: 8px;
+            background: rgba(0, 0, 0, 0.3);
+            border-radius: 8px;
+            border-left: 4px solid #2ecc71;
+        }
+
+        .plate-item.misafir {
+            border-left-color: #f39c12;
+        }
+
+        .plate-number {
+            font-size: 18px;
+            font-weight: bold;
+            letter-spacing: 2px;
+        }
+
+        .plate-info {
+            font-size: 12px;
+            color: rgba(255, 255, 255, 0.6);
+        }
+
+        .plate-country {
+            font-size: 14px;
+            padding: 3px 8px;
+            background: rgba(0, 212, 255, 0.2);
+            border-radius: 4px;
+        }
+
+        .status {
+            margin-top: 15px;
+            padding: 12px;
+            border-radius: 8px;
+            background: rgba(255, 255, 255, 0.05);
+            display: none;
+        }
+
+        .status.success {
+            border-left: 4px solid #2ecc71;
+            display: block;
+        }
+
+        .status.error {
+            border-left: 4px solid #e74c3c;
+            display: block;
+        }
+
+        /* No Connection Overlay */
+        .no-connection-overlay {
+            position: absolute;
+            top: 0;
+            left: 0;
+            width: 100%;
+            height: 100%;
+            background: linear-gradient(135deg, #2c3e50 0%, #1a1a2e 100%);
+            display: flex;
+            justify-content: center;
+            align-items: center;
+            border-radius: 12px;
+            z-index: 10;
+        }
+
+        .no-connection-content {
+            text-align: center;
+            color: rgba(255, 255, 255, 0.6);
+        }
+
+        .no-connection-content p {
+            margin-top: 15px;
+            font-size: 16px;
+            font-weight: 500;
+        }
+    </style>
+</head>
+
+<body>
+    <!-- Login Overlay -->
+    <div id="loginOverlay">
+        <div class="login-box">
+            <h2>🔐 Giriş Yap</h2>
+            <p id="loginError" class="login-error">Kullanıcı adı veya şifre hatalı!</p>
+            <input type="text" id="username" placeholder="Kullanıcı Adı" autocomplete="off">
+            <input type="password" id="password" placeholder="Şifre">
+            <button onclick="doLogin()">Giriş</button>
+        </div>
+    </div>
+
+    <!-- Main Content -->
+    <div id="mainContent" class="container">
+        <header>
+            <h1>🚗 Plaka Tanıma Sistemi</h1>
+            <p style="color: rgba(255,255,255,0.6); margin-top: 5px;">Uzaktan Yönetim Paneli</p>
+        </header>
+
+        <div class="main-grid">
+            <div class="cameras-column">
+
+                <!-- CAMERA 1 -->
+                <div class="camera-card" id="cam1">
+                    <div class="camera-title" id="camTitle1">Kamera 1</div>
+                    <div class="video-container">
+                        <img id="videoStream1" class="video-stream" src="" alt="Kamera 1">
+                        <canvas id="roiCanvas1" class="roi-canvas"></canvas>
+                    </div>
+
+                    <div class="controls">
+                        <button class="btn-primary" onclick="cameraManagers[0].saveROI()">💾 ROI Kaydet</button>
+                        <button class="btn-danger" onclick="cameraManagers[0].clearROI()">🗑️ Temizle</button>
+
+                        <div class="zoom-panel">
+                            <span style="font-size:12px; opacity:0.7">Zoom:</span>
+                            <button class="btn-zoom" onclick="cameraManagers[0].changeZoom(0.1)">➕</button>
+                            <span id="zoomLabel1" style="min-width:35px; text-align:center; font-size:13px;">1.0x</span>
+                            <button class="btn-zoom" onclick="cameraManagers[0].changeZoom(-0.1)">➖</button>
+
+                            <div style="width:10px"></div>
+
+                            <button class="btn-nav" onclick="cameraManagers[0].moveZoom(0, -50)">⬆️</button>
+                            <button class="btn-nav" onclick="cameraManagers[0].moveZoom(-50, 0)">⬅️</button>
+                            <button class="btn-nav" onclick="cameraManagers[0].resetZoom()">🏠</button>
+                            <button class="btn-nav" onclick="cameraManagers[0].moveZoom(50, 0)">➡️</button>
+                            <button class="btn-nav" onclick="cameraManagers[0].moveZoom(0, 50)">⬇️</button>
+                        </div>
+                    </div>
+                    <div id="statusBox1" class="status"></div>
+                </div>
+
+                <!-- CAMERA 2 -->
+                <div class="camera-card" id="cam2">
+                    <div class="camera-title" id="camTitle2">Kamera 2</div>
+                    <div class="video-container">
+                        <img id="videoStream2" class="video-stream" src="" alt="Kamera 2">
+                        <canvas id="roiCanvas2" class="roi-canvas"></canvas>
+                    </div>
+
+                    <div class="controls">
+                        <button class="btn-primary" onclick="cameraManagers[1].saveROI()">💾 ROI Kaydet</button>
+                        <button class="btn-danger" onclick="cameraManagers[1].clearROI()">🗑️ Temizle</button>
+
+                        <div class="zoom-panel">
+                            <span style="font-size:12px; opacity:0.7">Zoom:</span>
+                            <button class="btn-zoom" onclick="cameraManagers[1].changeZoom(0.1)">➕</button>
+                            <span id="zoomLabel2" style="min-width:35px; text-align:center; font-size:13px;">1.0x</span>
+                            <button class="btn-zoom" onclick="cameraManagers[1].changeZoom(-0.1)">➖</button>
+
+                            <div style="width:10px"></div>
+
+                            <button class="btn-nav" onclick="cameraManagers[1].moveZoom(0, -50)">⬆️</button>
+                            <button class="btn-nav" onclick="cameraManagers[1].moveZoom(-50, 0)">⬅️</button>
+                            <button class="btn-nav" onclick="cameraManagers[1].resetZoom()">🏠</button>
+                            <button class="btn-nav" onclick="cameraManagers[1].moveZoom(50, 0)">➡️</button>
+                            <button class="btn-nav" onclick="cameraManagers[1].moveZoom(0, 50)">⬇️</button>
+                        </div>
+                    </div>
+                    <div id="statusBox2" class="status"></div>
+                </div>
+
+                <!-- CAMERA 3 -->
+                <div class="camera-card" id="cam3">
+                    <div class="camera-title" id="camTitle3">Kamera 3</div>
+                    <div class="video-container">
+                        <img id="videoStream3" class="video-stream" src="" alt="Kamera 3">
+                        <div id="noConnection3" class="no-connection-overlay">
+                            <div class="no-connection-content">
+                                <span style="font-size:48px;">📷</span>
+                                <p>Kamera Bağlantısı Yok</p>
+                            </div>
+                        </div>
+                        <canvas id="roiCanvas3" class="roi-canvas"></canvas>
+                    </div>
+
+                    <div class="controls">
+                        <button class="btn-primary" onclick="cameraManagers[2]?.saveROI()">💾 ROI Kaydet</button>
+                        <button class="btn-danger" onclick="cameraManagers[2]?.clearROI()">🗑️ Temizle</button>
+
+                        <div class="zoom-panel">
+                            <span style="font-size:12px; opacity:0.7">Zoom:</span>
+                            <button class="btn-zoom" onclick="cameraManagers[2]?.changeZoom(0.1)">➕</button>
+                            <span id="zoomLabel3" style="min-width:35px; text-align:center; font-size:13px;">1.0x</span>
+                            <button class="btn-zoom" onclick="cameraManagers[2]?.changeZoom(-0.1)">➖</button>
+
+                            <div style="width:10px"></div>
+
+                            <button class="btn-nav" onclick="cameraManagers[2]?.moveZoom(0, -50)">⬆️</button>
+                            <button class="btn-nav" onclick="cameraManagers[2]?.moveZoom(-50, 0)">⬅️</button>
+                            <button class="btn-nav" onclick="cameraManagers[2]?.resetZoom()">🏠</button>
+                            <button class="btn-nav" onclick="cameraManagers[2]?.moveZoom(50, 0)">➡️</button>
+                            <button class="btn-nav" onclick="cameraManagers[2]?.moveZoom(0, 50)">⬇️</button>
+                        </div>
+                    </div>
+                    <div id="statusBox3" class="status"></div>
+                </div>
+
+                <!-- CAMERA 4 -->
+                <div class="camera-card" id="cam4">
+                    <div class="camera-title" id="camTitle4">Kamera 4</div>
+                    <div class="video-container">
+                        <img id="videoStream4" class="video-stream" src="" alt="Kamera 4">
+                        <div id="noConnection4" class="no-connection-overlay">
+                            <div class="no-connection-content">
+                                <span style="font-size:48px;">📷</span>
+                                <p>Kamera Bağlantısı Yok</p>
+                            </div>
+                        </div>
+                        <canvas id="roiCanvas4" class="roi-canvas"></canvas>
+                    </div>
+
+                    <div class="controls">
+                        <button class="btn-primary" onclick="cameraManagers[3]?.saveROI()">💾 ROI Kaydet</button>
+                        <button class="btn-danger" onclick="cameraManagers[3]?.clearROI()">🗑️ Temizle</button>
+
+                        <div class="zoom-panel">
+                            <span style="font-size:12px; opacity:0.7">Zoom:</span>
+                            <button class="btn-zoom" onclick="cameraManagers[3]?.changeZoom(0.1)">➕</button>
+                            <span id="zoomLabel4" style="min-width:35px; text-align:center; font-size:13px;">1.0x</span>
+                            <button class="btn-zoom" onclick="cameraManagers[3]?.changeZoom(-0.1)">➖</button>
+
+                            <div style="width:10px"></div>
+
+                            <button class="btn-nav" onclick="cameraManagers[3]?.moveZoom(0, -50)">⬆️</button>
+                            <button class="btn-nav" onclick="cameraManagers[3]?.moveZoom(-50, 0)">⬅️</button>
+                            <button class="btn-nav" onclick="cameraManagers[3]?.resetZoom()">🏠</button>
+                            <button class="btn-nav" onclick="cameraManagers[3]?.moveZoom(50, 0)">➡️</button>
+                            <button class="btn-nav" onclick="cameraManagers[3]?.moveZoom(0, 50)">⬇️</button>
+                        </div>
+                    </div>
+                    <div id="statusBox4" class="status"></div>
+                </div>
+
+            </div>
+
+            <div class="right-panel">
+                <div class="plates-panel">
+                    <h2>📋 Son Okunanlar</h2>
+                    <div id="platesList">Yükleniyor...</div>
+                </div>
+            </div>
+        </div>
+    </div>
+
+    <script>
+        let authHeader = '';
+        let cameraManagers = [];
+        let cameraNames = { 1: "Kamera 1", 2: "Kamera 2", 3: "Kamera 3", 4: "Kamera 4" };
+        let currentUserRole = 'guest'; // Default to guest until proven otherwise
+
+        // --- Class to manage each camera independently ---
+        class CameraManager {
+            constructor(id, videoId, canvasId, zoomLabelId, statusBoxId, titleId, endpoints) {
+                this.id = id;
+                this.video = document.getElementById(videoId);
+                this.canvas = document.getElementById(canvasId);
+                this.ctx = this.canvas.getContext('2d');
+                this.zoomLabel = document.getElementById(zoomLabelId);
+                this.statusBox = document.getElementById(statusBoxId);
+                this.titleElement = document.getElementById(titleId);
+                this.endpoints = endpoints;
+
+                this.isDrawing = false;
+                this.serverRoi = null; // Raw coordinates from server
+                this.roi = [];       // Calculated pixel coordinates
+                this.zoomLevel = 1.0;
+                this.zoomCenter = { x: 0.5, y: 0.5 };
+                this.roiLoaded = false;
+
+                this.isGuest = false; // Add guest flag
+
+                // Adaptive FPS Variables (Balanced Mode)
+                this.refreshInterval = null;
+                this.defaultInterval = 40;  // 25 FPS (Single View)
+                this.slowInterval = 100;    // 10 FPS (Multi View - Saves CPU)
+                this.currentIntervalMs = this.defaultInterval;
+
+                this.init(); // Keep original init for resize and initial data load
+                this.setupStream();
+            }
+
+            init() {
+                // Resize Canvas on load and resize
+                window.addEventListener('resize', () => this.resizeCanvas());
+                setTimeout(() => this.resizeCanvas(), 500);
+
+                // Initial Data Load
+                setTimeout(() => this.loadData(), 1000);
+            }
+
+            setupStream() {
+                // Initial start
+                this.startStreamLoop(this.defaultInterval);
+
+                // Setup Canvas Events
+                this.canvas.onmousedown = (e) => this.onMouseDown(e);
+                this.canvas.onmousemove = (e) => this.onMouseMove(e);
+                this.canvas.onmouseup = (e) => this.onMouseUp(e);
+            }
+
+            startStreamLoop(intervalMs) {
+                if (this.refreshInterval) clearInterval(this.refreshInterval);
+                this.currentIntervalMs = intervalMs;
+
+                this.refreshInterval = setInterval(() => {
+                    // Cache buster for MJPEG/Image refresh
+                    if (this.video.style.display !== 'none' && this.video.offsetParent !== null) {
+                        this.video.src = this.endpoints.video + '?' + new Date().getTime();
+                    }
+                }, intervalMs);
+            }
+
+            setFrameRate(isMultiView) {
+                const targetInterval = isMultiView ? this.slowInterval : this.defaultInterval;
+                if (this.currentIntervalMs !== targetInterval) {
+                    // console.log(`Camera ${this.id} switching to ${isMultiView ? 'Low' : 'High'} FPS`);
+                    this.startStreamLoop(targetInterval);
+                }
+            }
+
+            resizeCanvas() {
+                this.canvas.width = this.video.clientWidth;
+                this.canvas.height = this.video.clientHeight;
+                this.redraw();
+            }
+
+            redraw() {
+                // This method needs to be updated to use the new `this.roi` format (array of points)
+                // For now, keeping the old logic for `serverRoi` if it's still used for initial load
+                if (this.serverRoi) {
+                    const scaleX = this.video.clientWidth / this.video.naturalWidth;
+                    const scaleY = this.video.clientHeight / this.video.naturalHeight;
+
+                    // Recalculate pixel coordinates based on current size
+                    this.roi = [
+                        { x: this.serverRoi.x1 * scaleX, y: this.serverRoi.y1 * scaleY },
+                        { x: this.serverRoi.x2 * scaleX, y: this.serverRoi.y1 * scaleY },
+                        { x: this.serverRoi.x2 * scaleX, y: this.serverRoi.y2 * scaleY },
+                        { x: this.serverRoi.x1 * scaleX, y: this.serverRoi.y2 * scaleY }
+                    ];
+                    this.draw();
+                } else if (this.roi && this.roi.length > 0) {
+                    // If ROI is already in pixel coordinates or normalized, just draw
+                    this.draw();
+                }
+            }
+
+            loadData() {
+                this.loadROI();
+                this.loadSettings();
+            }
+
+            // --- ROI Logic ---
+            loadROI() {
+                // if (this.roiLoaded) return; // Removed as per new snippet
+                if (this.video.naturalWidth === 0) {
+                    setTimeout(() => this.loadROI(), 200);
+                    return;
+                }
+                this.roiLoaded = true;
+                const url = this.endpoints.roi_get + '?t=' + new Date().getTime();
+
+                fetch(url, { headers: { 'Authorization': authHeader } })
+                    .then(res => res.json())
+                    .then(data => {
+                        // Response format: { roi: "x,y,w,h" } or specific for camera
+                        // Backend returns separate endpoints now: /roi1 -> {roi: "..."}
+                        // Note: Backend JSON key might be just "roi" for common compatibility or specific
+                        // Let's assume standard response format with one key
+                        let roiStr = data.roi || data.roi1 || data.roi2;
+
+                        if (roiStr && roiStr.length > 0) {
+                            const parts = roiStr.split(',');
+                            if (parts.length === 4) {
+                                // Store raw coordinates
+                                this.serverRoi = {
+                                    x1: parseInt(parts[0]),
+                                    y1: parseInt(parts[1]),
+                                    x2: parseInt(parts[2]),
+                                    y2: parseInt(parts[3])
+                                };
+                                this.redraw();
+                            }
+                        }
+                        // New ROI loading logic from snippet
+                        this.roi = data.roi || [];
+                        this.zoomLevel = data.zoomLevel || 1.0;
+                        this.zoomCenter = data.zoomCenter || { x: 0.5, y: 0.5 };
+
+                        this.updateZoomLabel();
+                        this.draw();
+                    })
+                    .catch(err => console.error('ROI Load Error:', err));
+            }
+
+            drawRect(x1, y1, x2, y2, color) {
+                this.ctx.strokeStyle = color;
+                this.ctx.lineWidth = 3;
+                this.ctx.strokeRect(x1, y1, x2 - x1, y2 - y1);
+            }
+
+            draw() {
+                if (this.roi && this.roi.length > 0) {
+                    // Assuming this.roi is array of points for future polygon support,
+                    // but current drawRect uses x1,y1,x2,y2. Adhering to simple rect for now.
+                    // If serverRoi exists, it's already drawn via redraw().
+                    // This override is just to ensure 'draw' calls work if called directly.
+                    // Implementation depends on `this.roi` structure.
+                    // Re-using serverRoi logic if available.
+                }
+                // If ServerRoi is set, it calls drawRect in redraw...
+                // Let's explicitly draw if we have roi points (from polygon tasks)
+                // For now, sticking to serverRoi simple rect logic in redraw().
+            }
+
+            clearROI() {
+                if (this.isGuest) return;
+                this.serverRoi = null;
+                this.roi = [];
+                this.ctx.clearRect(0, 0, this.canvas.width, this.canvas.height);
+                this.showStatus('ROI temizlendi.', false);
+            }
+
+            async saveROI() {
+                if (this.isGuest) return;
+                if (!this.roi) {
+                    this.showStatus('Önce bir alan çizin!', true);
+                    return;
+                }
+                const scaleX = this.video.naturalWidth / this.video.clientWidth;
+                const scaleY = this.video.naturalHeight / this.video.clientHeight;
+                const realROI = {
+                    x1: Math.round(this.roi.x1 * scaleX),
+                    y1: Math.round(this.roi.y1 * scaleY),
+                    x2: Math.round(this.roi.x2 * scaleX),
+                    y2: Math.round(this.roi.y2 * scaleY)
+                };
+
+                // Update local serverRoi immediately to reflect saved state
+                this.serverRoi = realROI;
+
+                try {
+                    const response = await fetch(this.endpoints.roi_post, {
+                        method: 'POST',
+                        headers: { 'Content-Type': 'application/json', 'Authorization': authHeader },
+                        body: JSON.stringify(realROI)
+                    });
+                    const data = await response.json();
+                    this.showStatus(data.success ? 'ROI kaydedildi.' : 'Hata!', !data.success);
+                } catch (err) {
+                    this.showStatus('Hata: ' + err.message, true);
+                }
+            }
+
+            // --- Mouse Events ---
+            onMouseDown(e) {
+                if (this.isGuest) return; // DISABLE FOR GUEST
+                this.isDrawing = true;
+                const rect = this.canvas.getBoundingClientRect();
+                this.startX = e.clientX - rect.left;
+                this.startY = e.clientY - rect.top;
+            }
+            onMouseMove(e) {
+                if (!this.isDrawing) return;
+                const rect = this.canvas.getBoundingClientRect();
+                const endX = e.clientX - rect.left;
+                const endY = e.clientY - rect.top;
+                this.ctx.clearRect(0, 0, this.canvas.width, this.canvas.height);
+                this.drawRect(this.startX, this.startY, endX, endY, '#00d4ff');
+            }
+            onMouseUp(e) {
+                if (!this.isDrawing) return;
+                this.isDrawing = false;
+                const rect = this.canvas.getBoundingClientRect();
+                const endX = e.clientX - rect.left;
+                const endY = e.clientY - rect.top;
+
+                this.serverRoi = null; // Clear server ROI when manually drawing
+                this.roi = {
+                    x1: Math.min(this.startX, endX), y1: Math.min(this.startY, endY),
+                    x2: Math.max(this.startX, endX), y2: Math.max(this.startY, endY)
+                };
+                this.ctx.clearRect(0, 0, this.canvas.width, this.canvas.height);
+                this.drawRect(this.roi.x1, this.roi.y1, this.roi.x2, this.roi.y2, '#2ecc71');
+            }
+
+            // --- Zoom Logic ---
+            changeZoom(delta) {
+                if (this.isGuest) return;
+                let newZoom = this.zoomLevel + delta;
+                if (newZoom < 1.0) newZoom = 1.0;
+                if (newZoom > 4.0) newZoom = 4.0;
+                if (this.zoomCenter.x === 0 && this.zoomCenter.y === 0) this.zoomCenter = { x: 640, y: 360 };
+                this.updateZoom(newZoom, this.zoomCenter);
+            }
+
+            moveZoom(dx, dy) {
+                if (this.isGuest) return;
+                if (this.zoomLevel <= 1.0) return;
+                if (this.zoomCenter.x === 0 && this.zoomCenter.y === 0) this.zoomCenter = { x: 640, y: 360 };
+                this.zoomCenter.x += dx;
+                this.zoomCenter.y += dy;
+                // Clamp (Assuming 1280x720 base resolution)
+                this.zoomCenter.x = Math.max(0, Math.min(1280, this.zoomCenter.x));
+                this.zoomCenter.y = Math.max(0, Math.min(720, this.zoomCenter.y));
+                this.updateZoom(this.zoomLevel, this.zoomCenter);
+            }
+
+            resetZoom() {
+                if (this.isGuest) return;
+                this.updateZoom(1.0, { x: 0, y: 0 });
+            }
+
+            loadSettings() {
+                fetch(this.endpoints.settings_get, { headers: { 'Authorization': authHeader } })
+                    .then(res => res.json())
+                    .then(data => {
+                        // Backend returns all settings in one JSON
+                        // Parse based on ID (1, 2, 3, 4) using new key format
+                        let zLevel = 1.0;
+                        let zCenter = "0,0";
+                        const zLevelKey = 'zoom_level-' + this.id;
+                        const zCenterKey = 'zoom_center-' + this.id;
+
+                        if (data[zLevelKey]) zLevel = parseFloat(data[zLevelKey]);
+                        if (data[zCenterKey]) zCenter = data[zCenterKey];
+
+                        this.zoomLevel = zLevel;
+                        this.zoomLabel.textContent = zLevel.toFixed(1) + "x";
+
+                        const parts = zCenter.split(',');
+                        if (parts.length === 2) {
+                            this.zoomCenter = { x: parseInt(parts[0]), y: parseInt(parts[1]) };
+                        }
+
+                        // Kamera Ismini Guncelle
+                        const nameKey = 'cameraName' + this.id;
+                        if (data[nameKey]) {
+                            this.titleElement.textContent = data[nameKey];
+                            cameraNames[this.id] = data[nameKey]; // Global listeyi guncelle
+                        }
+                    });
+            }
+
+            updateZoom(level, center) {
+                if (this.isGuest) return;
+                const centerStr = Math.round(center.x) + "," + Math.round(center.y);
+                const payload = {};
+                payload['zoom_level-' + this.id] = level.toString();
+                payload['zoom_center-' + this.id] = centerStr;
+
+                fetch(this.endpoints.settings_post, {
+                    method: 'POST',
+                    headers: { 'Content-Type': 'application/json', 'Authorization': authHeader },
+                    body: JSON.stringify(payload)
+                })
+                    .then(res => res.json())
+                    .then(data => {
+                        if (data.success) {
+                            this.zoomLevel = level;
+                            this.zoomCenter = center;
+                            this.zoomLabel.textContent = level.toFixed(1) + "x";
+                        }
+                    })
+                    .catch(err => console.error("Zoom error:", err));
+            }
+
+            updateZoomLabel() {
+                this.zoomLabel.textContent = this.zoomLevel.toFixed(1) + "x";
+            }
+
+            showStatus(msg, isError) {
+                this.statusBox.textContent = msg;
+                this.statusBox.className = 'status ' + (isError ? 'error' : 'success');
+                setTimeout(() => this.statusBox.className = 'status', 5000);
+            }
+        }
+
+
+        // Sayfa yüklendiğinde mevcut oturumu kontrol et
+        (function checkExistingSession() {
+            const savedAuth = sessionStorage.getItem('auth');
+            const savedRole = sessionStorage.getItem('role');
+            if (savedAuth) {
+                authHeader = savedAuth;
+                currentUserRole = savedRole || 'guest'; // Fallback to guest
+                document.getElementById('loginOverlay').style.display = 'none';
+                document.getElementById('mainContent').style.display = 'block';
+                initApp(currentUserRole);
+            }
+        })();
+
+        // Login fonksiyonu
+        async function doLogin() {
+            const username = document.getElementById('username').value;
+            const password = document.getElementById('password').value;
+
+            try {
+                const response = await fetch('/login', {
+                    method: 'POST',
+                    headers: { 'Content-Type': 'application/json' },
+                    body: JSON.stringify({ username, password })
+                });
+                const data = await response.json();
+
+                if (data.success) {
+                    authHeader = 'Basic ' + btoa(username + ':' + password);
+                    currentUserRole = data.role || 'guest';
+
+                    sessionStorage.setItem('auth', authHeader);
+                    sessionStorage.setItem('role', currentUserRole);
+
+                    document.getElementById('loginOverlay').style.display = 'none';
+                    document.getElementById('mainContent').style.display = 'block';
+                    initApp(currentUserRole);
+                } else {
+                    document.getElementById('loginError').style.display = 'block';
+                }
+            } catch (err) {
+                document.getElementById('loginError').textContent = 'Sunucu hatası!';
+                document.getElementById('loginError').style.display = 'block';
+            }
+        }
+
+        // Enter tuşu ile giriş
+        document.getElementById('password').addEventListener('keypress', (e) => {
+            if (e.key === 'Enter') doLogin();
+        });
+
+        // Uygulama başlatma
+        function initApp(role) {
+            // Instantiate Camera Managers
+            // Camera 1
+            cameraManagers.push(new CameraManager(1, 'videoStream1', 'roiCanvas1', 'zoomLabel1', 'statusBox1', 'camTitle1', {
+                video: '/video1', roi_get: '/roi1', roi_post: '/roi1', settings_get: '/settings', settings_post: '/settings'
+            }));
+            cameraManagers.push(new CameraManager(2, 'videoStream2', 'roiCanvas2', 'zoomLabel2', 'statusBox2', 'camTitle2', {
+                video: '/video2', roi_get: '/roi2', roi_post: '/roi2', settings_get: '/settings', settings_post: '/settings'
+            }));
+            cameraManagers.push(new CameraManager(3, 'videoStream3', 'roiCanvas3', 'zoomLabel3', 'statusBox3', 'camTitle3', {
+                video: '/video3', roi_get: '/roi3', roi_post: '/roi3', settings_get: '/settings', settings_post: '/settings'
+            }));
+            cameraManagers.push(new CameraManager(4, 'videoStream4', 'roiCanvas4', 'zoomLabel4', 'statusBox4', 'camTitle4', {
+                video: '/video4', roi_get: '/roi4', roi_post: '/roi4', settings_get: '/settings', settings_post: '/settings'
+            }));
+
+            // Set role for all managers
+            cameraManagers.forEach(cm => cm.isGuest = (role === 'guest'));
+
+            // Hide Controls for Guest
+            if (role === 'guest') {
+                const controls = document.querySelectorAll('.controls');
+                controls.forEach(el => el.style.display = 'none');
+            }
+
+            // Kamera bağlantı kontrolü - her kamera için
+            function checkCameraConnection(camIndex, overlayId) {
+                const overlay = document.getElementById(overlayId);
+                const video = cameraManagers[camIndex]?.video;
+                if (video) {
+                    video.onerror = () => {
+                        if (overlay) overlay.style.display = 'flex';
+                    };
+                    video.onload = () => {
+                        if (overlay) overlay.style.display = 'none';
+                    };
+                }
+            }
+
+            // Kamera 3 ve 4 için başlangıçta overlay göster
+            document.getElementById('noConnection3').style.display = 'flex';
+            document.getElementById('noConnection4').style.display = 'flex';
+
+            // Bağlantı kontrolü
+            checkCameraConnection(2, 'noConnection3');
+            checkCameraConnection(3, 'noConnection4');
+
+            // Plaka listesini güncelle
+            function loadPlates() {
+                fetch('/plates', { headers: { 'Authorization': authHeader } })
+                    .then(res => res.json())
+                    .then(data => {
+                        const list = document.getElementById('platesList');
+                        if (!data.plates || data.plates.length === 0) {
+                            list.innerHTML = '<p style="color:rgba(255,255,255,0.5)">Henüz plaka okunmadı.</p>';
+                            return;
+                        }
+                        list.innerHTML = data.plates.map(p => `
+                            <div class="plate-item ${p.durum === '0' ? 'misafir' : ''}">
+                                <div>
+                                    <div class="plate-number">${p.plaka}</div>
+                                    <div class="plate-info">${p.tarih}</div>
+                                    <div class="plate-camera" style="font-size:11px; color:#00d4ff; margin-top:2px;">
+                                        ${cameraNames[p.kamera || 1] || 'Kamera ' + (p.kamera || 1)}
+                                    </div>
+                                </div>
+                                <span class="plate-country">${p.ulke}</span>
+                            </div>
+                        `).join('');
+                    })
+                    .catch(err => console.error('Plaka listesi hatası:', err));
+            }
+            loadPlates();
+            setInterval(loadPlates, 2000);
+
+            // Dinamik Layout Guncelleme
+            function updateLayout() {
+                fetch('/settings', { headers: { 'Authorization': authHeader } })
+                    .then(res => res.json())
+                    .then(data => {
+                        let activeCount = 0;
+                        const cams = [1, 2, 3, 4];
+                        cams.forEach(id => {
+                            const url = data['camera' + id];
+                            const card = document.getElementById('cam' + id);
+                            // URL boş değilse ve temel rtsp yapısına benziyorsa (uzunluk > 5)
+                            if (url && url.length > 5) {
+                                activeCount++;
+                                card.style.display = 'block';
+                            } else {
+                                card.style.display = 'none';
+                            }
+                        });
+
+                        const container = document.querySelector('.cameras-column');
+                        const isMultiView = activeCount > 1;
+
+                        if (activeCount <= 1) {
+                            // Sadece 1 (veya 0) kamera varsa tam ekran yap
+                            container.classList.add('single-view');
+                        } else {
+                            container.classList.remove('single-view');
+                        }
+
+                        // Update FPS based on view mode for all active cameras
+                        cameraManagers.forEach(manager => {
+                            manager.setFrameRate(isMultiView);
+                        });
+                    })
+                    .catch(console.error);
+            }
+            // Sayfa yuklendiginde layout'u ayarla
+            updateLayout();
+            // Periodik kontrol
+            setInterval(updateLayout, 5000);
+        }
+    </script>
+</body>
+
+</html>

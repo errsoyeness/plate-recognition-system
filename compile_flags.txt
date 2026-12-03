@@ -1,0 +1,5 @@
+-xc++
+-IC:/opencv/opencv/build/include
+-I.
+-std=c++17
+-Wall

@@ -1,0 +1,10 @@
+build/
+*.exe
+*.obj
+*.db
+plaka_resimleri/*
+!plaka_resimleri/.gitkeep
+models/*.onnx
+.vscode/
+Plaka_Dagitim/
+Dagitim_Paketi/
