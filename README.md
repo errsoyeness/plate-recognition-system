@@ -10,8 +10,8 @@ Built during an internship as a prototype.
 - **Plate detection + OCR**: YOLO detector (`models/best.onnx`) and CRNN character recognizer (`models/crnn.onnx`) run with OpenCV DNN (`PlateDetector.cpp`).
 - **Voting system**: a plate is accepted only after consecutive matching reads within a time window, which filters out single-frame OCR errors (`VotingSystem.cpp`).
 - **Region of interest & digital zoom** per camera, configurable from the web UI (`ROIManager.cpp`).
-- **Embedded web server** ([cpp-httplib](https://github.com/yhirose/cpp-httplib)) with MJPEG live video, admin/guest roles and Basic Auth (`HttpServer.cpp`, `public/index.html`).
-- **SQLite storage** for detection logs, an allow-list of plates with validity dates, and settings (`DatabaseManager.cpp`).
+- **Embedded web server** ([cpp-httplib](https://github.com/yhirose/cpp-httplib)) with MJPEG live video, admin/guest roles and Basic Auth (`HttpServer.cpp`, `public/index.html`). Passwords are never returned by the API, and guest users see camera URLs with credentials masked.
+- **SQLite storage** for detection logs, an allow-list of plates with validity dates, and settings, using parameterized queries throughout (`DatabaseManager.cpp`).
 - **Asynchronous logging queue** so disk/database writes don't block the detection loop (`LogQueue.h`).
 - **Stream finder tool** that tries common RTSP paths to discover a camera's stream URL (`StreamFinder.cpp`).
 

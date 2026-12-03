@@ -68,6 +68,14 @@ std::string fileToBase64(const std::string &filePath) {
 
 // Extract functionality for checking credentials
 // Extract functionality for checking credentials
+// "rtsp://user:pass@host/..." -> "rtsp://***@host/..."
+std::string maskUrlCredentials(const std::string& url) {
+  size_t scheme = url.find("://");
+  size_t at = url.find('@');
+  if (scheme == std::string::npos || at == std::string::npos || at < scheme) return url;
+  return url.substr(0, scheme + 3) + "***" + url.substr(at);
+}
+
 std::string getRoleFromCredentials(const std::string& username, const std::string& password, DatabaseManager& db) {
     auto settings = db.getSettings();
     if (username == AUTH_USERNAME && password == settings.adminPassword) return "admin";
@@ -564,7 +572,14 @@ void HttpServer::run() {
     if (!checkAuth(req, res)) return;
 
     auto settings = db.getSettings();
-    
+
+    // Misafir kullanicilar kamera URL'lerindeki kullanici adi/sifreyi goremez
+    if (!isAdmin(req, db)) {
+      for (std::string* cam : {&settings.camera1, &settings.camera2, &settings.camera3, &settings.camera4}) {
+        *cam = maskUrlCredentials(*cam);
+      }
+    }
+
     std::ostringstream json;
     json << "{";
     // Genel Ayarlar
@@ -605,9 +620,8 @@ void HttpServer::run() {
     json << "\"cameraName3\": \"" << settings.cameraName3 << "\", ";
     json << "\"cameraName4\": \"" << settings.cameraName4 << "\", ";
 
-    // Passwords (Requested by user)
-    json << "\"admin_password\": \"" << settings.adminPassword << "\", ";
-    json << "\"guest_password\": \"" << settings.guestPassword << "\"";
+    // Sifreler hicbir zaman API uzerinden dondurulmez (sadece guncellenebilir)
+    json << "\"password_set\": true";
     
     json << "}";
     

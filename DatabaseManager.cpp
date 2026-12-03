@@ -1,6 +1,44 @@
 #include "DatabaseManager.h"
 #include <cstring>
 #include <iostream>
+#include <variant>
+
+namespace {
+// Parametreli sorgu yardimcilari (SQL injection'a karsi)
+using SqlParam = std::variant<std::string, long long, double>;
+
+sqlite3_stmt *prepareBound(sqlite3 *db, const std::string &sql,
+                           const std::vector<SqlParam> &params) {
+  sqlite3_stmt *stmt = nullptr;
+  if (sqlite3_prepare_v2(db, sql.c_str(), -1, &stmt, nullptr) != SQLITE_OK) {
+    std::cerr << "[DB HATA] Sorgu hazirlanamadi: " << sqlite3_errmsg(db) << std::endl;
+    return nullptr;
+  }
+  for (size_t i = 0; i < params.size(); ++i) {
+    int idx = static_cast<int>(i) + 1;
+    if (auto *str = std::get_if<std::string>(&params[i])) {
+      sqlite3_bind_text(stmt, idx, str->c_str(), -1, SQLITE_TRANSIENT);
+    } else if (auto *n = std::get_if<long long>(&params[i])) {
+      sqlite3_bind_int64(stmt, idx, *n);
+    } else {
+      sqlite3_bind_double(stmt, idx, std::get<double>(params[i]));
+    }
+  }
+  return stmt;
+}
+
+bool execBound(sqlite3 *db, const std::string &sql,
+               const std::vector<SqlParam> &params) {
+  sqlite3_stmt *stmt = prepareBound(db, sql, params);
+  if (!stmt) return false;
+  int rc = sqlite3_step(stmt);
+  if (rc != SQLITE_DONE && rc != SQLITE_ROW) {
+    std::cerr << "[DB HATA] SQL hatasi: " << sqlite3_errmsg(db) << std::endl;
+  }
+  sqlite3_finalize(stmt);
+  return rc == SQLITE_DONE || rc == SQLITE_ROW;
+}
+} // namespace
 
 DatabaseManager::DatabaseManager(const std::string &path)
     : db(nullptr), dbPath(path) {}
@@ -48,37 +86,6 @@ bool DatabaseManager::init() {
         );
     )";
 
-  // Mevcut tabloya gonderildi sütunu ekle (eski veritabanları için)
-  std::string addColumn =
-      "ALTER TABLE logs ADD COLUMN gonderildi INTEGER DEFAULT 0;";
-  sqlite3_exec(db, addColumn.c_str(), nullptr, nullptr,
-               nullptr); // Hata olursa yoksay
-
-  // Mevcut tabloya kamera sütunu ekle (hangi kameradan okundu)
-  sqlite3_exec(db, "ALTER TABLE logs ADD COLUMN kamera INTEGER DEFAULT 1;",
-               nullptr, nullptr, nullptr);
-
-  // Eski whitelist tablosunu sil (artık list tablosu kullanılıyor)
-  sqlite3_exec(db, "DROP TABLE IF EXISTS whitelist;", nullptr, nullptr,
-               nullptr);
-
-  // Eski list tablosuna yeni sütunlar ekle (varsa)
-  sqlite3_exec(db, "ALTER TABLE list ADD COLUMN status INTEGER DEFAULT 1;",
-               nullptr, nullptr, nullptr);
-  sqlite3_exec(db, "ALTER TABLE list ADD COLUMN startDate TEXT;", nullptr,
-               nullptr, nullptr);
-  sqlite3_exec(db, "ALTER TABLE list ADD COLUMN endDate TEXT;", nullptr,
-               nullptr, nullptr);
-
-  // Eski sütunları temizle (start_date, end_date, aciklama)
-  // SQLite 3.35+ DROP COLUMN destekler.
-  sqlite3_exec(db, "ALTER TABLE list DROP COLUMN start_date;", nullptr, nullptr,
-               nullptr);
-  sqlite3_exec(db, "ALTER TABLE list DROP COLUMN end_date;", nullptr, nullptr,
-               nullptr);
-  sqlite3_exec(db, "ALTER TABLE list DROP COLUMN aciklama;", nullptr, nullptr,
-               nullptr);
-
   // Settings tablosu
   // okuma_modu: 0=Sıralı, 1=Zamanlı
   std::string createSettings = R"(
@@ -122,7 +129,38 @@ bool DatabaseManager::init() {
 
   executeQuery(initSettings);
 
-  executeQuery(initSettings);
+  // Eski veritabanlari icin migration'lar (tablolar olusturulduktan sonra)
+  // Mevcut tabloya gonderildi sütunu ekle (eski veritabanları için)
+  std::string addColumn =
+      "ALTER TABLE logs ADD COLUMN gonderildi INTEGER DEFAULT 0;";
+  sqlite3_exec(db, addColumn.c_str(), nullptr, nullptr,
+               nullptr); // Hata olursa yoksay
+
+  // Mevcut tabloya kamera sütunu ekle (hangi kameradan okundu)
+  sqlite3_exec(db, "ALTER TABLE logs ADD COLUMN kamera INTEGER DEFAULT 1;",
+               nullptr, nullptr, nullptr);
+
+  // Eski whitelist tablosunu sil (artık list tablosu kullanılıyor)
+  sqlite3_exec(db, "DROP TABLE IF EXISTS whitelist;", nullptr, nullptr,
+               nullptr);
+
+  // Eski list tablosuna yeni sütunlar ekle (varsa)
+  sqlite3_exec(db, "ALTER TABLE list ADD COLUMN status INTEGER DEFAULT 1;",
+               nullptr, nullptr, nullptr);
+  sqlite3_exec(db, "ALTER TABLE list ADD COLUMN startDate TEXT;", nullptr,
+               nullptr, nullptr);
+  sqlite3_exec(db, "ALTER TABLE list ADD COLUMN endDate TEXT;", nullptr,
+               nullptr, nullptr);
+
+  // Eski sütunları temizle (start_date, end_date, aciklama)
+  // SQLite 3.35+ DROP COLUMN destekler.
+  sqlite3_exec(db, "ALTER TABLE list DROP COLUMN start_date;", nullptr, nullptr,
+               nullptr);
+  sqlite3_exec(db, "ALTER TABLE list DROP COLUMN end_date;", nullptr, nullptr,
+               nullptr);
+  sqlite3_exec(db, "ALTER TABLE list DROP COLUMN aciklama;", nullptr, nullptr,
+               nullptr);
+
   
   // Migration: Yeni kamera URL sutunlarini ekle
   sqlite3_exec(db, "ALTER TABLE settings ADD COLUMN camera1 TEXT DEFAULT '';", nullptr, nullptr, nullptr);
@@ -262,36 +300,27 @@ DatabaseManager::Settings DatabaseManager::getSettings() {
 }
 
 bool DatabaseManager::updateSettings(const Settings &settings) {
-  std::string query = "UPDATE settings SET "
-                      "ulkeler = '" + settings.ulkeler + "', "
-                      "okuma_modu = " + std::to_string(settings.okumaModu) + ", "
-                      "tekrar_okuma_suresi = " + std::to_string(settings.tekrarOkumaSuresi) + ", "
-                      "max_logs = " + std::to_string(settings.maxLogs) + ", "
-                      "roi1 = '" + settings.roi1 + "', "
-                      "zoom_level1 = " + std::to_string(settings.zoomLevel1) + ", "
-                      "zoom_center1 = '" + settings.zoomCenter1 + "', "
-                      "roi2 = '" + settings.roi2 + "', "
-                      "zoom_level2 = " + std::to_string(settings.zoomLevel2) + ", "
-                      "zoom_center2 = '" + settings.zoomCenter2 + "', "
-                      "roi3 = '" + settings.roi3 + "', "
-                      "zoom_level3 = " + std::to_string(settings.zoomLevel3) + ", "
-                      "zoom_center3 = '" + settings.zoomCenter3 + "', "
-                      "roi4 = '" + settings.roi4 + "', "
-                      "zoom_level4 = " + std::to_string(settings.zoomLevel4) + ", "
-                      "zoom_center4 = '" + settings.zoomCenter4 + "', "
-                      "camera1 = '" + settings.camera1 + "', "
-                      "camera2 = '" + settings.camera2 + "', "
-                      "camera3 = '" + settings.camera3 + "', "
-                      "camera4 = '" + settings.camera4 + "', "
-                      "cameraName1 = '" + settings.cameraName1 + "', "
-                      "cameraName2 = '" + settings.cameraName2 + "', "
-                      "cameraName3 = '" + settings.cameraName3 + "', "
-                      "cameraName3 = '" + settings.cameraName3 + "', "
-                      "cameraName4 = '" + settings.cameraName4 + "', "
-                      "adminPassword = '" + settings.adminPassword + "', "
-                      "guestPassword = '" + settings.guestPassword + "' "
-                      "WHERE id = 1;";
-  return executeQuery(query);
+  const std::string query =
+      "UPDATE settings SET "
+      "ulkeler = ?, okuma_modu = ?, tekrar_okuma_suresi = ?, max_logs = ?, "
+      "roi1 = ?, zoom_level1 = ?, zoom_center1 = ?, "
+      "roi2 = ?, zoom_level2 = ?, zoom_center2 = ?, "
+      "roi3 = ?, zoom_level3 = ?, zoom_center3 = ?, "
+      "roi4 = ?, zoom_level4 = ?, zoom_center4 = ?, "
+      "camera1 = ?, camera2 = ?, camera3 = ?, camera4 = ?, "
+      "cameraName1 = ?, cameraName2 = ?, cameraName3 = ?, cameraName4 = ?, "
+      "adminPassword = ?, guestPassword = ? "
+      "WHERE id = 1;";
+  return execBound(db, query, {
+      settings.ulkeler, (long long)settings.okumaModu,
+      (long long)settings.tekrarOkumaSuresi, (long long)settings.maxLogs,
+      settings.roi1, settings.zoomLevel1, settings.zoomCenter1,
+      settings.roi2, settings.zoomLevel2, settings.zoomCenter2,
+      settings.roi3, settings.zoomLevel3, settings.zoomCenter3,
+      settings.roi4, settings.zoomLevel4, settings.zoomCenter4,
+      settings.camera1, settings.camera2, settings.camera3, settings.camera4,
+      settings.cameraName1, settings.cameraName2, settings.cameraName3,
+      settings.cameraName4, settings.adminPassword, settings.guestPassword});
 }
 
 bool DatabaseManager::addToList(const std::string &plaka, int type) {
@@ -303,31 +332,27 @@ bool DatabaseManager::addToListFull(const std::string &plaka, int type,
                                     int status, const std::string &startDate,
                                     const std::string &endDate) {
   // Upsert (Varsa güncelle, yoksa ekle) - ID değişmez
-  std::string query =
+  const std::string query =
       "INSERT INTO list (plaka, type, status, startDate, endDate) "
-      "VALUES ('" +
-      plaka + "', " + std::to_string(type) + ", " + std::to_string(status) +
-      ", '" + startDate + "', '" + endDate +
-      "') "
+      "VALUES (?, ?, ?, ?, ?) "
       "ON CONFLICT(plaka) DO UPDATE SET "
       "type=excluded.type, "
       "status=excluded.status, "
       "startDate=excluded.startDate, "
       "endDate=excluded.endDate;";
-  return executeQuery(query);
+  return execBound(db, query,
+                   {plaka, (long long)type, (long long)status, startDate, endDate});
 }
 
 bool DatabaseManager::removeFromList(const std::string &plaka) {
-  std::string query = "DELETE FROM list WHERE plaka = '" + plaka + "';";
-  return executeQuery(query);
+  return execBound(db, "DELETE FROM list WHERE plaka = ?;", {plaka});
 }
 
 bool DatabaseManager::isInList(const std::string &plaka, int type) {
-  std::string query = "SELECT 1 FROM list WHERE plaka = '" + plaka +
-                      "' AND type = " + std::to_string(type) + " LIMIT 1;";
-  sqlite3_stmt *stmt;
-  int rc = sqlite3_prepare_v2(db, query.c_str(), -1, &stmt, nullptr);
-  if (rc != SQLITE_OK) {
+  sqlite3_stmt *stmt = prepareBound(
+      db, "SELECT 1 FROM list WHERE plaka = ? AND type = ? LIMIT 1;",
+      {plaka, (long long)type});
+  if (!stmt) {
     return false;
   }
 
@@ -337,11 +362,9 @@ bool DatabaseManager::isInList(const std::string &plaka, int type) {
 }
 
 int DatabaseManager::getListType(const std::string &plaka) {
-  std::string query =
-      "SELECT type FROM list WHERE plaka = '" + plaka + "' LIMIT 1;";
-  sqlite3_stmt *stmt;
-  int rc = sqlite3_prepare_v2(db, query.c_str(), -1, &stmt, nullptr);
-  if (rc != SQLITE_OK) {
+  sqlite3_stmt *stmt =
+      prepareBound(db, "SELECT type FROM list WHERE plaka = ? LIMIT 1;", {plaka});
+  if (!stmt) {
     return -1;
   }
 
@@ -354,12 +377,11 @@ int DatabaseManager::getListType(const std::string &plaka) {
 }
 
 bool DatabaseManager::canPass(const std::string &plaka) {
-  std::string query =
-      "SELECT type, status, startDate, endDate FROM list WHERE plaka = '" +
-      plaka + "' LIMIT 1;";
-  sqlite3_stmt *stmt;
-  int rc = sqlite3_prepare_v2(db, query.c_str(), -1, &stmt, nullptr);
-  if (rc != SQLITE_OK) {
+  sqlite3_stmt *stmt = prepareBound(
+      db,
+      "SELECT type, status, startDate, endDate FROM list WHERE plaka = ? LIMIT 1;",
+      {plaka});
+  if (!stmt) {
     return false;
   }
 
@@ -494,11 +516,10 @@ bool DatabaseManager::logPlate(const std::string &plaka,
   }
 
   // 3. Yeni kaydi ekle
-  std::string query = "INSERT INTO logs (plaka, ulke, durum, resim_yolu_1, "
-                      "resim_yolu_2, kamera) VALUES ('" +
-                      plaka + "', '" + ulke + "', '" + durum + "', '" +
-                      resimYolu1 + "', '" + resimYolu2 + "', " + std::to_string(kamera) + ");";
-  return executeQuery(query);
+  return execBound(db,
+                   "INSERT INTO logs (plaka, ulke, durum, resim_yolu_1, "
+                   "resim_yolu_2, kamera) VALUES (?, ?, ?, ?, ?, ?);",
+                   {plaka, ulke, durum, resimYolu1, resimYolu2, (long long)kamera});
 }
 
 std::vector<LogEntry> DatabaseManager::getLogs(int limit) {
@@ -553,11 +574,10 @@ DatabaseManager::getLogsByPlate(const std::string &plaka) {
   std::vector<LogEntry> logs;
   std::string query =
       "SELECT id, plaka, ulke, durum, tarih, resim_yolu_1, resim_yolu_2 FROM "
-      "logs WHERE plaka = '" +
-      plaka + "' ORDER BY id DESC;";
-  sqlite3_stmt *stmt;
+      "logs WHERE plaka = ? ORDER BY id DESC;";
+  sqlite3_stmt *stmt = prepareBound(db, query, {plaka});
 
-  if (sqlite3_prepare_v2(db, query.c_str(), -1, &stmt, nullptr) == SQLITE_OK) {
+  if (stmt) {
     while (sqlite3_step(stmt) == SQLITE_ROW) {
       LogEntry entry;
       entry.id = sqlite3_column_int(stmt, 0);
@@ -585,11 +605,10 @@ std::vector<LogEntry> DatabaseManager::getLogsByDate(const std::string &date) {
   std::vector<LogEntry> logs;
   std::string query =
       "SELECT id, plaka, ulke, durum, tarih, resim_yolu_1, resim_yolu_2 FROM "
-      "logs WHERE DATE(tarih) = '" +
-      date + "' ORDER BY id DESC;";
-  sqlite3_stmt *stmt;
+      "logs WHERE DATE(tarih) = ? ORDER BY id DESC;";
+  sqlite3_stmt *stmt = prepareBound(db, query, {date});
 
-  if (sqlite3_prepare_v2(db, query.c_str(), -1, &stmt, nullptr) == SQLITE_OK) {
+  if (stmt) {
     while (sqlite3_step(stmt) == SQLITE_ROW) {
       LogEntry entry;
       entry.id = sqlite3_column_int(stmt, 0);
